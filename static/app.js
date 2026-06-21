@@ -10,6 +10,10 @@ const spinner = document.getElementById("spinner");
 const errorBox = document.getElementById("error");
 const searchBtn = document.getElementById("search-btn");
 const result = document.getElementById("result");
+const trendingList = document.getElementById("trending-list");
+const modeButtons = document.querySelectorAll(".mode-btn");
+
+let trendingMode = "count";
 
 let items = [];        // current suggestion objects {query, count}
 let activeIndex = -1;  // highlighted suggestion (-1 = none)
@@ -157,6 +161,7 @@ async function submitSearch() {
     if (!resp.ok) throw new Error("HTTP " + resp.status);
     const data = await resp.json();
     renderResult(data);
+    loadTrending(); // a submission can change the rankings
   } catch (err) {
     showError("Search failed. Is the server running?");
   } finally {
@@ -170,6 +175,39 @@ function renderResult(data) {
     '<div class="msg"><b>' + escapeHtml(data.message) + '</b> &middot; "' +
     escapeHtml(data.query) + '" (count: ' + Number(data.count).toLocaleString() + ")</div>";
   show(result);
+}
+
+// --- trending --------------------------------------------------------------
+async function loadTrending() {
+  try {
+    const resp = await fetch("/trending?mode=" + encodeURIComponent(trendingMode));
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const data = await resp.json();
+    renderTrending(data.items || []);
+  } catch (err) {
+    trendingList.innerHTML =
+      '<li><span class="q">Trending unavailable.</span></li>';
+  }
+}
+
+function renderTrending(items) {
+  trendingList.innerHTML = "";
+  items.forEach((it, idx) => {
+    const li = document.createElement("li");
+    const meta =
+      trendingMode === "recent"
+        ? "score " + Number(it.score).toLocaleString()
+        : Number(it.count).toLocaleString() + " searches";
+    li.innerHTML =
+      '<span class="rank">' + (idx + 1) + "</span>" +
+      '<span class="q">' + escapeHtml(it.query) + "</span>" +
+      '<span class="meta">' + meta + "</span>";
+    li.addEventListener("click", () => {
+      input.value = it.query;
+      submitSearch();
+    });
+    trendingList.appendChild(li);
+  });
 }
 
 // --- keyboard --------------------------------------------------------------
@@ -212,3 +250,15 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest(".searchbar")) hideDropdown();
 });
 searchBtn.addEventListener("click", submitSearch);
+
+modeButtons.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    modeButtons.forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    trendingMode = btn.dataset.mode;
+    loadTrending();
+  });
+});
+
+// Initial trending load.
+loadTrending();

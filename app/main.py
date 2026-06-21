@@ -20,6 +20,8 @@ from .models import (
     SearchResponse,
     Suggestion,
     SuggestResponse,
+    TrendingItem,
+    TrendingResponse,
 )
 from .service import TypeaheadService, normalize
 
@@ -50,12 +52,28 @@ def health() -> dict:
 
 
 @app.get("/suggest", response_model=SuggestResponse)
-def suggest(q: str = Query("", description="prefix to autocomplete")) -> SuggestResponse:
+def suggest(
+    q: str = Query("", description="prefix to autocomplete"),
+    mode: str = Query("count", description="ranking mode: 'count' (basic) or 'recent' (recency-aware)"),
+) -> SuggestResponse:
     start = time.perf_counter()
-    pairs, source = service.suggest(q)
+    pairs, source = service.suggest(q, mode=mode)
     suggestions = [Suggestion(query=query, count=count) for query, count in pairs]
     metrics.record_latency("suggest", (time.perf_counter() - start) * 1000.0)
     return SuggestResponse(prefix=normalize(q), suggestions=suggestions, source=source)
+
+
+# -- Trending (M5) ----------------------------------------------------------
+@app.get("/trending", response_model=TrendingResponse)
+def trending(
+    mode: str = Query("count", description="'count' (basic) or 'recent' (recency-aware)"),
+) -> TrendingResponse:
+    start = time.perf_counter()
+    rows = service.trending(mode=mode)
+    items = [TrendingItem(query=q, count=c, score=round(s, 4)) for q, c, s in rows]
+    metrics.record_latency("trending", (time.perf_counter() - start) * 1000.0)
+    used = mode if mode in ("count", "recent") else "count"
+    return TrendingResponse(mode=used, items=items)
 
 
 @app.post("/search", response_model=SearchResponse)
@@ -70,9 +88,13 @@ def search(req: SearchRequest) -> SearchResponse:
 
 # -- Cache (M4) -------------------------------------------------------------
 @app.get("/cache/debug", response_model=CacheDebugResponse)
-def cache_debug(prefix: str = Query("", description="prefix key to inspect")) -> CacheDebugResponse:
+def cache_debug(
+    prefix: str = Query("", description="prefix key to inspect"),
+    mode: str = Query("count", description="ranking mode namespace: 'count' or 'recent'"),
+) -> CacheDebugResponse:
     """Show which cache node owns this prefix and whether it is a live hit."""
-    key = normalize(prefix)
+    mode = mode if mode in ("count", "recent") else "count"
+    key = f"{mode}:{normalize(prefix)}"
     info = service.cache.debug(key)
     cached_pairs = service.cache.node_for(key).get(key) if info["hit"] else None
     cached = (
@@ -81,7 +103,8 @@ def cache_debug(prefix: str = Query("", description="prefix key to inspect")) ->
         else None
     )
     return CacheDebugResponse(
-        prefix=key, key=key, node=info["node"], hit=info["hit"], cached_suggestions=cached
+        prefix=normalize(prefix), key=key, node=info["node"], hit=info["hit"],
+        cached_suggestions=cached,
     )
 
 

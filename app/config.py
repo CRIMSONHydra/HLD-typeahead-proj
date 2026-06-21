@@ -39,6 +39,9 @@ CACHE_TTL_SECONDS = float(os.environ.get("TYPEAHEAD_CACHE_TTL", "30"))
 TRENDING_SIZE = int(os.environ.get("TYPEAHEAD_TRENDING_SIZE", "10"))
 # Half-life (seconds) for the recency-aware decay. Smaller => more recency-biased.
 RECENCY_HALF_LIFE = float(os.environ.get("TYPEAHEAD_RECENCY_HALF_LIFE", "300"))
+# Weight of the (decayed) recent-activity component vs the log-popularity base in
+# the enhanced ranking. Higher => recent surges dominate historical popularity.
+RECENCY_BOOST = float(os.environ.get("TYPEAHEAD_RECENCY_BOOST", "2.0"))
 
 # --- Batch writes (M6) -----------------------------------------------------
 BATCH_SIZE = int(os.environ.get("TYPEAHEAD_BATCH_SIZE", "200"))

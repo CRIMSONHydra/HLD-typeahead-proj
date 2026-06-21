@@ -35,6 +35,17 @@
     </section>
 
     <section id="result" class="result hidden" aria-live="polite"></section>
+
+    <section class="trending">
+      <div class="trending-head">
+        <h2>Trending</h2>
+        <div class="modes" role="tablist" aria-label="Trending ranking mode">
+          <button class="mode-btn active" data-mode="count" role="tab">Popular</button>
+          <button class="mode-btn" data-mode="recent" role="tab">Recency-aware</button>
+        </div>
+      </div>
+      <ol id="trending-list" class="trending-list"></ol>
+    </section>
   </main>
 
   <script src="/static/app.js"></script>

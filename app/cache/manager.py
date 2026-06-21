@@ -43,16 +43,17 @@ class DistributedCache:
     def invalidate(self, key: str) -> bool:
         return self.node_for(key).delete(key)
 
-    def invalidate_query(self, query: str) -> List[str]:
-        """Invalidate every prefix key whose suggestions could change because
-        ``query``'s count changed: query[:1], query[:2], … up to MAX_PREFIX_LEN.
-        Returns the invalidated prefixes."""
+    def invalidate_query(self, query: str, modes=("count", "recent")) -> List[str]:
+        """Invalidate every cached prefix key whose suggestions could change
+        because ``query``'s count/recency changed: for each ranking mode,
+        query[:1], query[:2], … up to MAX_PREFIX_LEN. Returns invalidated keys."""
         invalidated = []
         upto = min(len(query), config.MAX_PREFIX_LEN)
-        for i in range(1, upto + 1):
-            prefix = query[:i]
-            if self.invalidate(prefix):
-                invalidated.append(prefix)
+        for mode in modes:
+            for i in range(1, upto + 1):
+                key = f"{mode}:{query[:i]}"
+                if self.invalidate(key):
+                    invalidated.append(key)
         return invalidated
 
     # -- introspection (for /cache/debug and /metrics) ---------------------
