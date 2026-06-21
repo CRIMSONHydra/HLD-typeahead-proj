@@ -9,6 +9,7 @@ const list = document.getElementById("suggestions");
 const spinner = document.getElementById("spinner");
 const errorBox = document.getElementById("error");
 const searchBtn = document.getElementById("search-btn");
+const result = document.getElementById("result");
 
 let items = [];        // current suggestion objects {query, count}
 let activeIndex = -1;  // highlighted suggestion (-1 = none)
@@ -140,12 +141,35 @@ function acceptSuggestion(idx) {
   submitSearch(); // selecting a suggestion submits it
 }
 
-// Placeholder submit — wired to POST /search in M3.
-function submitSearch() {
+// Submit the current query to the dummy search API and render the response.
+async function submitSearch() {
   const q = input.value.trim();
   if (!q) return;
   hideDropdown();
-  // M3 will POST to /search and render the response here.
+  clearError();
+  setLoading(true);
+  try {
+    const resp = await fetch("/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: q }),
+    });
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const data = await resp.json();
+    renderResult(data);
+  } catch (err) {
+    showError("Search failed. Is the server running?");
+  } finally {
+    setLoading(false);
+  }
+}
+
+function renderResult(data) {
+  result.innerHTML =
+    '<div class="label">Search response</div>' +
+    '<div class="msg"><b>' + escapeHtml(data.message) + '</b> &middot; "' +
+    escapeHtml(data.query) + '" (count: ' + Number(data.count).toLocaleString() + ")</div>";
+  show(result);
 }
 
 // --- keyboard --------------------------------------------------------------

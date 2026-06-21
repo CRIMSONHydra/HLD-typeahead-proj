@@ -7,7 +7,7 @@ from __future__ import annotations
 import threading
 from typing import List, Tuple
 
-from . import config
+from . import config, metrics
 from .store import Store
 from .trie import Trie
 
@@ -50,3 +50,24 @@ class TypeaheadService:
         if not prefix:
             return []
         return self.raw_candidates(prefix)[: config.MAX_SUGGESTIONS]
+
+    # -- search submission (M3) --------------------------------------------
+    def submit_search(self, query: str) -> int:
+        """Record a submitted search and update its count.
+
+        Existing query -> count increments; new query -> inserted with an
+        initial count. The Trie is refreshed so the change is reflected in
+        subsequent suggestions. Returns the query's new count.
+
+        NOTE: this writes to the primary store synchronously, one write per
+        search. M6 replaces this with a buffered, aggregated batch writer to
+        cut the physical write volume.
+        """
+        query = normalize(query)
+        if not query:
+            return 0
+        metrics.record_search()
+        results = self.store.apply_increments({query: 1})
+        new_count = results[0][1] if results else 0
+        self.trie.set_count(query, new_count)
+        return new_count

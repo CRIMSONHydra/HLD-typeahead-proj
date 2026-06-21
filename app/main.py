@@ -14,7 +14,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config, metrics
-from .models import Suggestion, SuggestResponse
+from .models import (
+    SearchRequest,
+    SearchResponse,
+    Suggestion,
+    SuggestResponse,
+)
 from .service import TypeaheadService
 
 STATIC_DIR = config.BASE_DIR / "static"
@@ -50,6 +55,16 @@ def suggest(q: str = Query("", description="prefix to autocomplete")) -> Suggest
     suggestions = [Suggestion(query=query, count=count) for query, count in pairs]
     metrics.record_latency("suggest", (time.perf_counter() - start) * 1000.0)
     return SuggestResponse(prefix=q.strip().lower(), suggestions=suggestions)
+
+
+@app.post("/search", response_model=SearchResponse)
+def search(req: SearchRequest) -> SearchResponse:
+    """Dummy search submission. Records the query (updating its count) and
+    returns the expected ``{"message": "Searched"}`` payload."""
+    start = time.perf_counter()
+    new_count = service.submit_search(req.query)
+    metrics.record_latency("search", (time.perf_counter() - start) * 1000.0)
+    return SearchResponse(query=req.query.strip().lower(), count=new_count)
 
 
 # -- Frontend (M2) ----------------------------------------------------------

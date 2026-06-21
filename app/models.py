@@ -17,8 +17,14 @@ class SuggestResponse(BaseModel):
     source: str = "trie"  # "cache" | "trie" — populated once caching lands (M4)
 
 
+class SearchRequest(BaseModel):
+    query: str
+
+
 class SearchResponse(BaseModel):
     message: str = "Searched"
+    query: str
+    count: int
 
 
 class TrendingItem(BaseModel):
