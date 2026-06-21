@@ -15,12 +15,13 @@ from fastapi.staticfiles import StaticFiles
 
 from . import config, metrics
 from .models import (
+    CacheDebugResponse,
     SearchRequest,
     SearchResponse,
     Suggestion,
     SuggestResponse,
 )
-from .service import TypeaheadService
+from .service import TypeaheadService, normalize
 
 STATIC_DIR = config.BASE_DIR / "static"
 
@@ -51,10 +52,10 @@ def health() -> dict:
 @app.get("/suggest", response_model=SuggestResponse)
 def suggest(q: str = Query("", description="prefix to autocomplete")) -> SuggestResponse:
     start = time.perf_counter()
-    pairs = service.suggest(q)
+    pairs, source = service.suggest(q)
     suggestions = [Suggestion(query=query, count=count) for query, count in pairs]
     metrics.record_latency("suggest", (time.perf_counter() - start) * 1000.0)
-    return SuggestResponse(prefix=q.strip().lower(), suggestions=suggestions)
+    return SuggestResponse(prefix=normalize(q), suggestions=suggestions, source=source)
 
 
 @app.post("/search", response_model=SearchResponse)
@@ -64,7 +65,35 @@ def search(req: SearchRequest) -> SearchResponse:
     start = time.perf_counter()
     new_count = service.submit_search(req.query)
     metrics.record_latency("search", (time.perf_counter() - start) * 1000.0)
-    return SearchResponse(query=req.query.strip().lower(), count=new_count)
+    return SearchResponse(query=normalize(req.query), count=new_count)
+
+
+# -- Cache (M4) -------------------------------------------------------------
+@app.get("/cache/debug", response_model=CacheDebugResponse)
+def cache_debug(prefix: str = Query("", description="prefix key to inspect")) -> CacheDebugResponse:
+    """Show which cache node owns this prefix and whether it is a live hit."""
+    key = normalize(prefix)
+    info = service.cache.debug(key)
+    cached_pairs = service.cache.node_for(key).get(key) if info["hit"] else None
+    cached = (
+        [Suggestion(query=q, count=c) for q, c in cached_pairs]
+        if cached_pairs is not None
+        else None
+    )
+    return CacheDebugResponse(
+        prefix=key, key=key, node=info["node"], hit=info["hit"], cached_suggestions=cached
+    )
+
+
+@app.get("/cache/stats")
+def cache_stats() -> dict:
+    """Per-node stats and consistent-hashing ring distribution."""
+    return service.cache.stats()
+
+
+@app.get("/metrics")
+def get_metrics() -> dict:
+    return metrics.snapshot()
 
 
 # -- Frontend (M2) ----------------------------------------------------------

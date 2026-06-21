@@ -8,6 +8,7 @@ import threading
 from typing import List, Tuple
 
 from . import config, metrics
+from .cache import DistributedCache
 from .store import Store
 from .trie import Trie
 
@@ -21,6 +22,7 @@ class TypeaheadService:
     def __init__(self) -> None:
         self.store = Store()
         self.trie = Trie()
+        self.cache = DistributedCache()
         self._lock = threading.Lock()
         self._loaded = False
 
@@ -41,15 +43,23 @@ class TypeaheadService:
         """Top-by-count candidate pool from the Trie for a normalized prefix."""
         return self.trie.candidates(prefix)
 
-    def suggest(self, prefix: str) -> List[Tuple[str, int]]:
-        """Basic suggestions: prefix matches sorted by count desc, capped.
+    def suggest(self, prefix: str) -> Tuple[List[Tuple[str, int]], str]:
+        """Cache-first basic suggestions.
 
-        Empty/whitespace input -> []. No matches -> []. (M5 adds recency mode.)
+        Returns ``(suggestions, source)`` where source is ``"cache"`` or
+        ``"trie"``. Empty/whitespace input -> []. No matches -> []. The cache
+        sits in front of the Trie and is routed by consistent hashing.
+        (M5 adds the recency-aware ranking mode.)
         """
         prefix = normalize(prefix)
         if not prefix:
-            return []
-        return self.raw_candidates(prefix)[: config.MAX_SUGGESTIONS]
+            return [], "trie"
+        cached = self.cache.get(prefix)
+        if cached is not None:
+            return cached, "cache"
+        result = self.raw_candidates(prefix)[: config.MAX_SUGGESTIONS]
+        self.cache.set(prefix, result)
+        return result, "trie"
 
     # -- search submission (M3) --------------------------------------------
     def submit_search(self, query: str) -> int:
@@ -70,4 +80,6 @@ class TypeaheadService:
         results = self.store.apply_increments({query: 1})
         new_count = results[0][1] if results else 0
         self.trie.set_count(query, new_count)
+        # Stale cached suggestion lists for this query's prefixes must be dropped.
+        self.cache.invalidate_query(query)
         return new_count
