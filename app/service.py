@@ -9,6 +9,7 @@ import time
 from typing import List, Tuple
 
 from . import config, metrics, ranking
+from .batch import BatchWriter
 from .cache import DistributedCache
 from .ranking import RecencyTracker
 from .store import Store
@@ -26,8 +27,27 @@ class TypeaheadService:
         self.trie = Trie()
         self.cache = DistributedCache()
         self.recency = RecencyTracker()
+        self.batch = BatchWriter(
+            flush_fn=self.store.apply_increments,
+            on_applied=self._apply_count_updates,
+        )
         self._lock = threading.Lock()
         self._loaded = False
+
+    def start(self) -> None:
+        """Start background workers (called from the app lifespan)."""
+        self.batch.start()
+
+    def stop(self) -> None:
+        """Flush pending writes and stop background workers (graceful shutdown)."""
+        self.batch.stop()
+
+    def _apply_count_updates(self, results) -> None:
+        """Side effects after a batch is persisted: refresh the Trie and drop
+        stale cached suggestions for each affected query's prefixes."""
+        for query, new_count in results:
+            self.trie.set_count(query, new_count)
+            self.cache.invalidate_query(query)
 
     def load_index(self) -> int:
         """Build the in-memory Trie from the primary store. Returns row count."""
@@ -82,29 +102,23 @@ class TypeaheadService:
         self.cache.set(key, result)
         return result, "trie"
 
-    # -- search submission (M3) --------------------------------------------
+    # -- search submission (M3, batched in M6) -----------------------------
     def submit_search(self, query: str) -> int:
-        """Record a submitted search and update its count.
+        """Record a submitted search.
 
-        Existing query -> count increments; new query -> inserted with an
-        initial count. The Trie is refreshed so the change is reflected in
-        subsequent suggestions. Returns the query's new count.
-
-        NOTE: this writes to the primary store synchronously, one write per
-        search. M6 replaces this with a buffered, aggregated batch writer to
-        cut the physical write volume.
+        The count increment is buffered by the batch writer and aggregated with
+        other recent searches before a single flushed write (M6) — not written
+        synchronously. Recency is recorded immediately so trending reflects the
+        search right away. Returns a best-effort current count
+        (persisted count + still-buffered increments for this query).
         """
         query = normalize(query)
         if not query:
             return 0
         metrics.record_search()
         self.recency.record(query)  # feeds the recency-aware ranking (M5)
-        results = self.store.apply_increments({query: 1})
-        new_count = results[0][1] if results else 0
-        self.trie.set_count(query, new_count)
-        # Stale cached suggestion lists for this query's prefixes must be dropped.
-        self.cache.invalidate_query(query)
-        return new_count
+        pending = self.batch.enqueue(query, 1)  # buffered + aggregated write
+        return self.trie.get_count(query) + pending
 
     # -- trending (M5) ------------------------------------------------------
     def trending(self, mode: str = "count") -> List[Tuple[str, int, float]]:

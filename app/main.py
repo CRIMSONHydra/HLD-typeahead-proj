@@ -40,7 +40,9 @@ async def lifespan(app: FastAPI):
             "[startup] WARNING: index is empty. Run "
             "`python scripts/load_dataset.py` first."
         )
+    service.start()  # start the batch writer (M6)
     yield
+    service.stop()  # flush buffered writes on shutdown
 
 
 app = FastAPI(title="Search Typeahead System", version="0.1.0", lifespan=lifespan)
@@ -116,7 +118,28 @@ def cache_stats() -> dict:
 
 @app.get("/metrics")
 def get_metrics() -> dict:
-    return metrics.snapshot()
+    snap = metrics.snapshot()
+    snap["batch"] = service.batch.stats()
+    # Write reduction = logical searches collapsed into far fewer physical writes.
+    writes = snap["db"]["writes"]
+    snap["write_reduction"] = {
+        "searches": snap["searches_submitted"],
+        "db_writes": writes,
+        "ratio": round(snap["searches_submitted"] / writes, 2) if writes else None,
+    }
+    return snap
+
+
+@app.get("/batch/stats")
+def batch_stats() -> dict:
+    return service.batch.stats()
+
+
+@app.post("/batch/flush")
+def batch_flush() -> dict:
+    """Force a flush (useful for the demo/benchmark to settle pending writes)."""
+    written = service.batch.flush()
+    return {"flushed_rows": written}
 
 
 # -- Frontend (M2) ----------------------------------------------------------
