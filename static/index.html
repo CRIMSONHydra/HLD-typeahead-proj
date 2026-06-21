@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Search Typeahead</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="hero">
+      <h1>Search Typeahead</h1>
+      <p class="subtitle">Type to see live suggestions ranked by popularity.</p>
+    </header>
+
+    <section class="searchbar" role="search">
+      <div class="input-wrap">
+        <input
+          id="search-input"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Search… (try 'app', 'pro', 'sea')"
+          aria-label="Search"
+          aria-autocomplete="list"
+          aria-controls="suggestions"
+          aria-expanded="false"
+        />
+        <span id="spinner" class="spinner hidden" aria-hidden="true"></span>
+        <button id="search-btn" type="button">Search</button>
+      </div>
+
+      <ul id="suggestions" class="suggestions hidden" role="listbox"></ul>
+      <div id="error" class="error hidden" role="alert"></div>
+    </section>
+
+    <section id="result" class="result hidden" aria-live="polite"></section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

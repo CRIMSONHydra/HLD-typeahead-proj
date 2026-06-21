@@ -10,10 +10,14 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from . import config, metrics
 from .models import Suggestion, SuggestResponse
 from .service import TypeaheadService
+
+STATIC_DIR = config.BASE_DIR / "static"
 
 service = TypeaheadService()
 
@@ -46,3 +50,13 @@ def suggest(q: str = Query("", description="prefix to autocomplete")) -> Suggest
     suggestions = [Suggestion(query=query, count=count) for query, count in pairs]
     metrics.record_latency("suggest", (time.perf_counter() - start) * 1000.0)
     return SuggestResponse(prefix=q.strip().lower(), suggestions=suggestions)
+
+
+# -- Frontend (M2) ----------------------------------------------------------
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+# Serve CSS/JS assets. Mounted last so it never shadows the API routes above.
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
