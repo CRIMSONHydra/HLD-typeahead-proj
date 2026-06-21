@@ -1,0 +1,12 @@
+[project]
+name = "search-typeahead"
+version = "0.1.0"
+description = "Search Typeahead System (HLD101 Assignment SST-2028)"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi==0.115.6",
+    "uvicorn[standard]==0.34.0",
+]
+
+[tool.uv]
+package = false

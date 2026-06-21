@@ -1,0 +1,1 @@
+"""Search Typeahead System package."""
