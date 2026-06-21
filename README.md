@@ -43,25 +43,22 @@ the endpoint reference, and [PERFORMANCE.md](PERFORMANCE.md) for measured number
 **Live typeahead** — debounced suggestions for the prefix `ast`, ranked by count
 with the matched prefix highlighted:
 
-![Typeahead suggestions dropdown for the prefix "ast"](Screenshot%202026-06-22%20033349.png)
+![Typeahead suggestions dropdown for the prefix "ast"](docs/screenshots/typeahead-suggestions.png)
 
 **Trending — Popular** — top queries by overall search count, with popularity bars:
 
-![Trending in Popular mode showing the most-searched queries](Screenshot%202026-06-22%20033335.png)
+![Trending in Popular mode showing the most-searched queries](docs/screenshots/trending-popular.png)
 
 **Trending — Recency-aware** — after searching `project`, it climbs the recency
 ranking above stale giants; the `COMPUTED` chip shows the result came from the
 Trie (a cache miss) rather than the cache:
 
-![Trending in Recency-aware mode with the search-response and source chip](Screenshot%202026-06-22%20033326.png)
+![Trending in Recency-aware mode with the search-response and source chip](docs/screenshots/trending-recency.png)
 
 **Search submission** — submitting a brand-new query (`naverdo`) returns the dummy
 `Searched` response and the query immediately tops the recency-aware trending:
 
-![Search response for a new query and recency-aware trending](Screenshot%202026-06-22%20033307.png)
-
-> The screenshot images live in the project root but are intentionally **not
-> committed** to the repo.
+![Search response for a new query and recency-aware trending](docs/screenshots/search-submission.png)
 
 ## Requirements
 
