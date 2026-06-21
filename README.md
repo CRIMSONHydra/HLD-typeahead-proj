@@ -38,6 +38,31 @@ the endpoint reference, and [PERFORMANCE.md](PERFORMANCE.md) for measured number
 - **Metrics** — `GET /metrics`: p95 latency, cache hit rate, DB read/write counts,
   and the batch write-reduction ratio.
 
+## Screenshots
+
+**Live typeahead** — debounced suggestions for the prefix `ast`, ranked by count
+with the matched prefix highlighted:
+
+![Typeahead suggestions dropdown for the prefix "ast"](Screenshot%202026-06-22%20033349.png)
+
+**Trending — Popular** — top queries by overall search count, with popularity bars:
+
+![Trending in Popular mode showing the most-searched queries](Screenshot%202026-06-22%20033335.png)
+
+**Trending — Recency-aware** — after searching `project`, it climbs the recency
+ranking above stale giants; the `COMPUTED` chip shows the result came from the
+Trie (a cache miss) rather than the cache:
+
+![Trending in Recency-aware mode with the search-response and source chip](Screenshot%202026-06-22%20033326.png)
+
+**Search submission** — submitting a brand-new query (`naverdo`) returns the dummy
+`Searched` response and the query immediately tops the recency-aware trending:
+
+![Search response for a new query and recency-aware trending](Screenshot%202026-06-22%20033307.png)
+
+> The screenshot images live in the project root but are intentionally **not
+> committed** to the repo.
+
 ## Requirements
 
 - Python 3.10+ (the project is developed on 3.12)
