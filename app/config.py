@@ -34,6 +34,16 @@ CACHE_NODES = int(os.environ.get("TYPEAHEAD_CACHE_NODES", "3"))
 CACHE_VNODES = int(os.environ.get("TYPEAHEAD_CACHE_VNODES", "150"))
 CACHE_CAPACITY = int(os.environ.get("TYPEAHEAD_CACHE_CAPACITY", "5000"))  # entries per node
 CACHE_TTL_SECONDS = float(os.environ.get("TYPEAHEAD_CACHE_TTL", "30"))
+# Number of lock stripes for single-flight (cache-stampede) protection on misses.
+SUGGEST_LOCK_STRIPES = int(os.environ.get("TYPEAHEAD_LOCK_STRIPES", "64"))
+
+# --- Cache refresh threshold (course "update only on significant difference") -
+# After a query's count changes, its cached prefix suggestions are invalidated
+# only when the count has grown by at least REL fraction OR ABS absolute since the
+# last refresh (new queries always invalidate so they surface immediately). This
+# avoids churning the cache on every search of an already-popular prefix.
+CACHE_REFRESH_REL = float(os.environ.get("TYPEAHEAD_CACHE_REFRESH_REL", "0.01"))
+CACHE_REFRESH_ABS = int(os.environ.get("TYPEAHEAD_CACHE_REFRESH_ABS", "1"))
 
 # --- Trending / recency (M5) ----------------------------------------------
 TRENDING_SIZE = int(os.environ.get("TYPEAHEAD_TRENDING_SIZE", "10"))
@@ -46,6 +56,10 @@ RECENCY_BOOST = float(os.environ.get("TYPEAHEAD_RECENCY_BOOST", "2.0"))
 # --- Batch writes (M6) -----------------------------------------------------
 BATCH_SIZE = int(os.environ.get("TYPEAHEAD_BATCH_SIZE", "200"))
 FLUSH_INTERVAL = float(os.environ.get("TYPEAHEAD_FLUSH_INTERVAL", "2.0"))
+# Optional Law-of-Large-Numbers sampling: process only this fraction of search
+# events, scaling each sampled increment up by 1/rate so expected counts are
+# preserved while write volume drops ~rate×. 1.0 = process every event (default).
+SEARCH_SAMPLE_RATE = float(os.environ.get("TYPEAHEAD_SAMPLE_RATE", "1.0"))
 
 # --- Metrics ---------------------------------------------------------------
 LATENCY_SAMPLE_CAP = int(os.environ.get("TYPEAHEAD_LATENCY_CAP", "10000"))

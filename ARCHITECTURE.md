@@ -121,3 +121,61 @@ order-of-magnitude write reduction comes from.
   DB-friendly.
 - Trie index → shard by first character / replicate read-only copies behind the
   cache.
+
+## Design alignment with the HLD course
+
+This implementation deliberately follows the approach taught in the Scaler HLD
+"Search Typeahead" and "Caching" case studies. The mapping:
+
+### Why the *cache* is a hash-map on the full prefix, not a sharded Trie
+The course's key insight: a **Trie cannot be sharded by consistent hashing**,
+because a node and its descendants ("wh" → "why" → "whys") must live together —
+that parent/child dependency forces related prefixes onto the same shard and
+creates hot shards. The recommended structure for the **distributed serving
+layer** is therefore a plain **key→value map: `prefix → top-K suggestions`**,
+sharded by **consistent hashing on the full prefix string** (random, even spread,
+add a node and only ~1/N of keys remap).
+
+That is exactly this system's cache layer (`cache/` + key `"<mode>:<prefix>"`).
+The Trie here is only the **local in-memory source index** used to (re)compute a
+prefix's top-K on a cache miss — not the distributed/sharded structure. So we get
+the Trie's fast prefix computation locally *and* the hash-map's clean sharding for
+the serving tier.
+
+### Update only on a "significant difference" (threshold refresh)
+The course stresses you should **not** rewrite the suggestion store on every
+search — only when a count changes enough to alter ranking. Implemented in
+`service._should_refresh`: a query's cached prefixes are invalidated only when its
+count grows past `CACHE_REFRESH_REL` (relative) / `CACHE_REFRESH_ABS` (absolute)
+since the last refresh; **new queries always refresh** so they appear immediately.
+A single search on a query with millions of hits no longer churns the cache.
+
+### Batching vs sampling (two ways to cut write load)
+- **Batching (default):** buffer + aggregate by query, one flushed write per
+  window — lossless, eventual consistency. (`app/batch.py`)
+- **Sampling (optional, `SEARCH_SAMPLE_RATE`):** the course's *Law of Large
+  Numbers* trick — process a fraction of events, scaling each up by `1/rate` so
+  counts stay proportional and ranking is preserved. Trades exactness for far less
+  processing at extreme scale. Off by default (`rate = 1.0`).
+
+### Cache stampede / thundering herd
+The Caching case study's headline gotcha: when a hot key's TTL expires, every
+concurrent request misses and recomputes at once, hammering the backend. Guarded
+here with **single-flight** (`service._stripe_for` lock striping): concurrent
+misses for the same prefix recompute **once**; the rest read the freshly filled
+entry. (A write-around cron that proactively rebuilds hot prefixes is the
+heavier-duty alternative the course also covers.)
+
+### Message queue mapping
+In production, search events flow Search-service → **Kafka** → typeahead
+consumer, decoupling the teams. The in-process `BatchWriter` buffer is the local
+stand-in for that durable queue + consumer.
+
+### Scale reasoning (orders of magnitude, from the case study)
+- ~1–2 B daily users; ~**200 K searches/sec**; ~**2 M typeahead reqs/sec**
+  (one per keystroke) — high on **both** read and write.
+- ~20 B searches/day, ~10% unique, ~20 bytes/row → ~**40 GB/day**, ~**320 TB / 20 yr**.
+- At ~500 GB/server that's ~**640+ shards**; consistent hashing on the full prefix
+  spreads them evenly.
+- Latency: suggestions must feel instant; the cache (this design's hash-map tier)
+  absorbs the read storm, and batching keeps the write tier ~1000× lighter.

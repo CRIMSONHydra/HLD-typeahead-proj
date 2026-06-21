@@ -4,9 +4,11 @@ trending ranker (M5), and batch writer (M6) without changing the API layer.
 """
 from __future__ import annotations
 
+import hashlib
+import random
 import threading
 import time
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 from . import config, metrics, ranking
 from .batch import BatchWriter
@@ -33,6 +35,17 @@ class TypeaheadService:
         )
         self._lock = threading.Lock()
         self._loaded = False
+        # Single-flight lock stripes: serialise concurrent misses for the SAME
+        # key so a hot prefix is recomputed once, not by every waiting request
+        # (cache-stampede / thundering-herd protection).
+        self._stripes = [threading.Lock() for _ in range(config.SUGGEST_LOCK_STRIPES)]
+        # Count at which each query's cached prefixes were last invalidated, used
+        # to apply the "refresh only on significant difference" threshold.
+        self._refreshed_count: Dict[str, int] = {}
+
+    def _stripe_for(self, key: str) -> threading.Lock:
+        h = int(hashlib.md5(key.encode("utf-8")).hexdigest(), 16)
+        return self._stripes[h % len(self._stripes)]
 
     def start(self) -> None:
         """Start background workers (called from the app lifespan)."""
@@ -43,11 +56,27 @@ class TypeaheadService:
         self.batch.stop()
 
     def _apply_count_updates(self, results) -> None:
-        """Side effects after a batch is persisted: refresh the Trie and drop
-        stale cached suggestions for each affected query's prefixes."""
+        """Side effects after a batch is persisted: refresh the Trie and, when the
+        change is significant enough, drop stale cached suggestions for the
+        query's prefixes.
+
+        Following the course guidance ("update the cache only when there's a
+        significant difference"), we skip invalidation while a count change is too
+        small to alter ranking — except for brand-new queries, which always
+        invalidate so they surface in suggestions immediately."""
         for query, new_count in results:
+            prev = self.trie.get_count(query)  # count before this batch applied
             self.trie.set_count(query, new_count)
-            self.cache.invalidate_query(query)
+            if self._should_refresh(query, prev, new_count):
+                self.cache.invalidate_query(query)
+                self._refreshed_count[query] = new_count
+
+    def _should_refresh(self, query: str, prev_count: int, new_count: int) -> bool:
+        if prev_count == 0:
+            return True  # new query — must appear in suggestions right away
+        base = self._refreshed_count.get(query, prev_count)
+        grew = new_count - base
+        return grew >= max(config.CACHE_REFRESH_ABS, config.CACHE_REFRESH_REL * base)
 
     def load_index(self) -> int:
         """Build the in-memory Trie from the primary store. Returns row count."""
@@ -88,6 +117,16 @@ class TypeaheadService:
         if cached is not None:
             return cached, "cache"
 
+        # Miss: single-flight so concurrent misses for this key recompute once.
+        with self._stripe_for(key):
+            cached = self.cache.get(key)  # another thread may have just filled it
+            if cached is not None:
+                return cached, "cache"
+            result = self._compute_suggestions(prefix, mode)
+            self.cache.set(key, result)
+            return result, "trie"
+
+    def _compute_suggestions(self, prefix: str, mode: str) -> List[Tuple[str, int]]:
         pool = self.raw_candidates(prefix)
         if mode == "recent":
             now = time.time()
@@ -96,11 +135,8 @@ class TypeaheadService:
                 key=lambda qc: ranking.enhanced_score(qc[1], self.recency.score(qc[0], now)),
                 reverse=True,
             )
-            result = ranked[: config.MAX_SUGGESTIONS]
-        else:
-            result = pool[: config.MAX_SUGGESTIONS]  # pool is already count-sorted
-        self.cache.set(key, result)
-        return result, "trie"
+            return ranked[: config.MAX_SUGGESTIONS]
+        return pool[: config.MAX_SUGGESTIONS]  # pool is already count-sorted
 
     # -- search submission (M3, batched in M6) -----------------------------
     def submit_search(self, query: str) -> int:
@@ -117,7 +153,19 @@ class TypeaheadService:
             return 0
         metrics.record_search()
         self.recency.record(query)  # feeds the recency-aware ranking (M5)
-        pending = self.batch.enqueue(query, 1)  # buffered + aggregated write
+
+        # Optional Law-of-Large-Numbers sampling: process a fraction of events,
+        # scaling each sampled increment up so expected counts are preserved while
+        # write volume drops. rate == 1.0 -> process every event (default).
+        rate = config.SEARCH_SAMPLE_RATE
+        if rate < 1.0:
+            if random.random() >= rate:
+                return self.trie.get_count(query) + self.batch.pending(query)
+            delta = max(1, round(1.0 / rate))
+        else:
+            delta = 1
+
+        pending = self.batch.enqueue(query, delta)  # buffered + aggregated write
         return self.trie.get_count(query) + pending
 
     # -- trending (M5) ------------------------------------------------------

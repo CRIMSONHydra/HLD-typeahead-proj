@@ -104,7 +104,28 @@ reduction** (2,000 searches → 2 physical DB writes).
 All tunables live in [app/config.py](app/config.py) and are overridable via
 environment variables — e.g. cache node count (`TYPEAHEAD_CACHE_NODES`), TTL
 (`TYPEAHEAD_CACHE_TTL`), batch size (`TYPEAHEAD_BATCH_SIZE`), flush interval
-(`TYPEAHEAD_FLUSH_INTERVAL`), recency half-life (`TYPEAHEAD_RECENCY_HALF_LIFE`).
+(`TYPEAHEAD_FLUSH_INTERVAL`), recency half-life (`TYPEAHEAD_RECENCY_HALF_LIFE`),
+cache-refresh threshold (`TYPEAHEAD_CACHE_REFRESH_REL` / `_ABS`), and the optional
+sampling rate (`TYPEAHEAD_SAMPLE_RATE`).
+
+## Design choices aligned with the HLD course
+
+The design follows the Scaler HLD "Search Typeahead" and "Caching" case studies —
+see [ARCHITECTURE.md](ARCHITECTURE.md#design-alignment-with-the-hld-course) for the
+full reasoning. In short:
+
+- **Distributed serving layer is a hash-map (`prefix → top-K`) sharded by
+  consistent hashing on the full prefix** — the course's point that a Trie can't
+  be cleanly sharded. The Trie here is only the local source index for cache
+  misses.
+- **Refresh-on-significant-difference:** cached suggestions are invalidated only
+  when a count change is large enough to matter (new queries always refresh).
+- **Cache-stampede protection:** single-flight on misses so a hot prefix is
+  recomputed once, not by every concurrent request.
+- **Batching (default) or sampling (optional):** two write-load reducers — lossless
+  aggregation, or the Law-of-Large-Numbers sampling knob.
+- **Batch buffer ≈ Kafka:** in production, search events flow through a durable
+  queue to a typeahead consumer; the in-process buffer is the local stand-in.
 
 ## Batch-write failure trade-off
 
