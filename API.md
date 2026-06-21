@@ -130,6 +130,15 @@ settle pending writes. Returns `{"flushed_rows": <n>}`.
 ## `GET /health`
 Liveness + index size: `{"status": "ok", "indexed_queries": 333333, "loaded": true}`.
 
+## `GET /config`
+Client-facing settings so the frontend uses the same source of truth.
+```json
+{ "min_prefix_chars": 1, "max_suggestions": 10, "indexed_queries": 333333 }
+```
+`min_prefix_chars` — suggestions are only served once the prefix reaches this
+length (set via `TYPEAHEAD_MIN_PREFIX_CHARS`; the course recommends 3 to cut load).
+The UI reads this and won't fire requests below it.
+
 ## `GET /`
 Serves the single-page frontend (`static/index.html`). Static assets under
 `/static/`.

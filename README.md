@@ -105,8 +105,10 @@ All tunables live in [app/config.py](app/config.py) and are overridable via
 environment variables — e.g. cache node count (`TYPEAHEAD_CACHE_NODES`), TTL
 (`TYPEAHEAD_CACHE_TTL`), batch size (`TYPEAHEAD_BATCH_SIZE`), flush interval
 (`TYPEAHEAD_FLUSH_INTERVAL`), recency half-life (`TYPEAHEAD_RECENCY_HALF_LIFE`),
-cache-refresh threshold (`TYPEAHEAD_CACHE_REFRESH_REL` / `_ABS`), and the optional
-sampling rate (`TYPEAHEAD_SAMPLE_RATE`).
+cache-refresh threshold (`TYPEAHEAD_CACHE_REFRESH_REL` / `_ABS`), the optional
+sampling rate (`TYPEAHEAD_SAMPLE_RATE`), and the minimum prefix length before
+suggestions are served (`TYPEAHEAD_MIN_PREFIX_CHARS`, default 1; the course
+suggests 3 to cut load — the UI reads this via `/config` and adapts).
 
 ## Design choices aligned with the HLD course
 

@@ -1,6 +1,6 @@
 // Search Typeahead frontend.
-// M2: debounced suggestions, keyboard navigation, loading + error states.
-// (Search submission and trending are wired in later milestones.)
+// Debounced suggestions, keyboard navigation, loading/error states, trending
+// (popularity + recency), cache-source chip, and a configurable minimum prefix.
 
 const DEBOUNCE_MS = 180;
 
@@ -9,58 +9,67 @@ const list = document.getElementById("suggestions");
 const spinner = document.getElementById("spinner");
 const errorBox = document.getElementById("error");
 const searchBtn = document.getElementById("search-btn");
+const clearBtn = document.getElementById("clear-btn");
+const sourceChip = document.getElementById("source-chip");
+const hintBox = document.getElementById("hint");
 const result = document.getElementById("result");
 const trendingList = document.getElementById("trending-list");
 const modeButtons = document.querySelectorAll(".mode-btn");
+const indexStat = document.getElementById("index-stat");
 
-let trendingMode = "count";
-
-let items = [];        // current suggestion objects {query, count}
-let activeIndex = -1;  // highlighted suggestion (-1 = none)
+let items = [];
+let activeIndex = -1;
 let debounceTimer = null;
-let inFlight = null;   // AbortController for the latest /suggest request
+let inFlight = null;
+let trendingMode = "count";
+let minChars = 1;          // overridden by /config
+let maxSuggestions = 10;   // overridden by /config
 
 // --- helpers ---------------------------------------------------------------
 function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, (c) => (
+  return String(s).replace(/[&<>"']/g, (c) => (
     { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
   ));
 }
-
 function show(el) { el.classList.remove("hidden"); }
 function hide(el) { el.classList.add("hidden"); }
+function setLoading(on) { spinner.classList.toggle("hidden", !on); }
+function showError(msg) { errorBox.textContent = msg; show(errorBox); }
+function clearError() { errorBox.textContent = ""; hide(errorBox); }
 
-function setLoading(on) {
-  spinner.classList.toggle("hidden", !on);
+function setSource(source) {
+  if (!source) { hide(sourceChip); return; }
+  sourceChip.textContent = source === "cache" ? "cache hit" : "computed";
+  sourceChip.className = "chip " + (source === "cache" ? "cache" : "trie");
+  show(sourceChip);
 }
 
-function showError(msg) {
-  errorBox.textContent = msg;
-  show(errorBox);
-}
-function clearError() {
-  errorBox.textContent = "";
-  hide(errorBox);
+function setHint() {
+  const q = input.value.trim();
+  if (q.length > 0 && q.length < minChars) {
+    hintBox.textContent = `Type at least ${minChars} character${minChars > 1 ? "s" : ""} to see suggestions…`;
+  } else {
+    hintBox.textContent = "";
+  }
 }
 
 // --- rendering -------------------------------------------------------------
 function renderSuggestions(prefix) {
   list.innerHTML = "";
-  if (items.length === 0) {
-    hideDropdown();
-    return;
-  }
+  if (items.length === 0) { hideDropdown(); return; }
   const p = prefix.toLowerCase();
   items.forEach((it, idx) => {
     const li = document.createElement("li");
     li.setAttribute("role", "option");
     li.dataset.index = idx;
 
+    const dot = document.createElement("span");
+    dot.className = "dot";
+
     const q = document.createElement("span");
     q.className = "q";
-    // Bold the matched prefix.
     const lower = it.query.toLowerCase();
-    if (lower.startsWith(p) && p.length > 0) {
+    if (p.length > 0 && lower.startsWith(p)) {
       q.innerHTML = "<b>" + escapeHtml(it.query.slice(0, p.length)) + "</b>" +
         escapeHtml(it.query.slice(p.length));
     } else {
@@ -71,12 +80,8 @@ function renderSuggestions(prefix) {
     c.className = "count";
     c.textContent = it.count.toLocaleString();
 
-    li.appendChild(q);
-    li.appendChild(c);
-    li.addEventListener("mousedown", (e) => {
-      e.preventDefault(); // keep input focus
-      acceptSuggestion(idx);
-    });
+    li.append(dot, q, c);
+    li.addEventListener("mousedown", (e) => { e.preventDefault(); acceptSuggestion(idx); });
     list.appendChild(li);
   });
   activeIndex = -1;
@@ -107,16 +112,16 @@ async function fetchSuggestions(q) {
   setLoading(true);
   clearError();
   try {
-    const resp = await fetch("/suggest?q=" + encodeURIComponent(q), {
-      signal: inFlight.signal,
-    });
+    const resp = await fetch("/suggest?q=" + encodeURIComponent(q), { signal: inFlight.signal });
     if (!resp.ok) throw new Error("HTTP " + resp.status);
     const data = await resp.json();
     items = data.suggestions || [];
+    setSource(items.length ? data.source : null);
     renderSuggestions(q);
   } catch (err) {
-    if (err.name === "AbortError") return; // superseded by a newer keystroke
+    if (err.name === "AbortError") return;
     items = [];
+    setSource(null);
     hideDropdown();
     showError("Could not load suggestions. Is the server running?");
   } finally {
@@ -127,9 +132,12 @@ async function fetchSuggestions(q) {
 function onInput() {
   const q = input.value.trim();
   clearError();
+  setHint();
+  clearBtn.classList.toggle("hidden", q.length === 0);
   if (debounceTimer) clearTimeout(debounceTimer);
-  if (!q) {
+  if (q.length < minChars) {
     items = [];
+    setSource(null);
     hideDropdown();
     setLoading(false);
     return;
@@ -141,11 +149,11 @@ function onInput() {
 function acceptSuggestion(idx) {
   if (idx < 0 || idx >= items.length) return;
   input.value = items[idx].query;
+  clearBtn.classList.remove("hidden");
   hideDropdown();
-  submitSearch(); // selecting a suggestion submits it
+  submitSearch();
 }
 
-// Submit the current query to the dummy search API and render the response.
 async function submitSearch() {
   const q = input.value.trim();
   if (!q) return;
@@ -159,9 +167,8 @@ async function submitSearch() {
       body: JSON.stringify({ query: q }),
     });
     if (!resp.ok) throw new Error("HTTP " + resp.status);
-    const data = await resp.json();
-    renderResult(data);
-    loadTrending(); // a submission can change the rankings
+    renderResult(await resp.json());
+    loadTrending();
   } catch (err) {
     showError("Search failed. Is the server running?");
   } finally {
@@ -172,9 +179,21 @@ async function submitSearch() {
 function renderResult(data) {
   result.innerHTML =
     '<div class="label">Search response</div>' +
-    '<div class="msg"><b>' + escapeHtml(data.message) + '</b> &middot; "' +
-    escapeHtml(data.query) + '" (count: ' + Number(data.count).toLocaleString() + ")</div>";
+    '<div class="msg"><span class="ok">' + escapeHtml(data.message) + "</span>" +
+    '"' + escapeHtml(data.query) + '" &middot; count ' +
+    Number(data.count).toLocaleString() + "</div>";
   show(result);
+}
+
+function clearAll() {
+  input.value = "";
+  items = [];
+  setSource(null);
+  hideDropdown();
+  hide(result);
+  hide(clearBtn);
+  setHint();
+  input.focus();
 }
 
 // --- trending --------------------------------------------------------------
@@ -185,27 +204,30 @@ async function loadTrending() {
     const data = await resp.json();
     renderTrending(data.items || []);
   } catch (err) {
-    trendingList.innerHTML =
-      '<li><span class="q">Trending unavailable.</span></li>';
+    trendingList.innerHTML = '<li><span class="body">Trending unavailable.</span></li>';
   }
 }
 
 function renderTrending(items) {
   trendingList.innerHTML = "";
+  const metricOf = (it) => (trendingMode === "recent" ? it.score : it.count);
+  const max = items.reduce((m, it) => Math.max(m, metricOf(it)), 0) || 1;
   items.forEach((it, idx) => {
     const li = document.createElement("li");
-    const meta =
-      trendingMode === "recent"
-        ? "score " + Number(it.score).toLocaleString()
-        : Number(it.count).toLocaleString() + " searches";
+    if (idx < 3) li.classList.add("top" + (idx + 1));
+    li.style.animationDelay = (idx * 35) + "ms";
+    const meta = trendingMode === "recent"
+      ? "trend score " + Number(it.score).toLocaleString()
+      : Number(it.count).toLocaleString() + " searches";
+    const pct = Math.max(4, Math.round((metricOf(it) / max) * 100));
     li.innerHTML =
       '<span class="rank">' + (idx + 1) + "</span>" +
-      '<span class="q">' + escapeHtml(it.query) + "</span>" +
-      '<span class="meta">' + meta + "</span>";
-    li.addEventListener("click", () => {
-      input.value = it.query;
-      submitSearch();
-    });
+      '<div class="body">' +
+        '<div class="q">' + escapeHtml(it.query) + "</div>" +
+        '<div class="meta">' + meta + "</div>" +
+        '<div class="bar" style="width:' + pct + '%"></div>' +
+      "</div>";
+    li.addEventListener("click", () => { input.value = it.query; clearBtn.classList.remove("hidden"); submitSearch(); });
     trendingList.appendChild(li);
   });
 }
@@ -215,24 +237,15 @@ function onKeyDown(e) {
   const open = !list.classList.contains("hidden");
   switch (e.key) {
     case "ArrowDown":
-      if (open && items.length) {
-        e.preventDefault();
-        highlight((activeIndex + 1) % items.length);
-      }
+      if (open && items.length) { e.preventDefault(); highlight((activeIndex + 1) % items.length); }
       break;
     case "ArrowUp":
-      if (open && items.length) {
-        e.preventDefault();
-        highlight((activeIndex - 1 + items.length) % items.length);
-      }
+      if (open && items.length) { e.preventDefault(); highlight((activeIndex - 1 + items.length) % items.length); }
       break;
     case "Enter":
       e.preventDefault();
-      if (open && activeIndex >= 0) {
-        acceptSuggestion(activeIndex);
-      } else {
-        submitSearch();
-      }
+      if (open && activeIndex >= 0) acceptSuggestion(activeIndex);
+      else submitSearch();
       break;
     case "Escape":
       hideDropdown();
@@ -240,16 +253,26 @@ function onKeyDown(e) {
   }
 }
 
-// --- wire up ---------------------------------------------------------------
+// --- init ------------------------------------------------------------------
+async function loadConfig() {
+  try {
+    const cfg = await fetch("/config").then((r) => r.json());
+    minChars = cfg.min_prefix_chars || 1;
+    maxSuggestions = cfg.max_suggestions || 10;
+    if (cfg.indexed_queries) {
+      indexStat.innerHTML = "Indexing <b>" + Number(cfg.indexed_queries).toLocaleString() +
+        "</b> queries &middot; up to " + maxSuggestions + " suggestions" +
+        (minChars > 1 ? " &middot; min " + minChars + " chars" : "");
+    }
+  } catch (err) { /* keep defaults */ }
+}
+
 input.addEventListener("input", onInput);
 input.addEventListener("keydown", onKeyDown);
-input.addEventListener("focus", () => {
-  if (items.length) show(list);
-});
-document.addEventListener("click", (e) => {
-  if (!e.target.closest(".searchbar")) hideDropdown();
-});
+input.addEventListener("focus", () => { if (items.length) show(list); });
+document.addEventListener("click", (e) => { if (!e.target.closest(".searchbar")) hideDropdown(); });
 searchBtn.addEventListener("click", submitSearch);
+clearBtn.addEventListener("click", clearAll);
 
 modeButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -260,5 +283,5 @@ modeButtons.forEach((btn) => {
   });
 });
 
-// Initial trending load.
+loadConfig();
 loadTrending();

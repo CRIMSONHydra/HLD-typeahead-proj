@@ -23,6 +23,9 @@ MIN_DATASET_ROWS = int(os.environ.get("TYPEAHEAD_MIN_ROWS", "100000"))
 
 # --- Suggestions -----------------------------------------------------------
 MAX_SUGGESTIONS = int(os.environ.get("TYPEAHEAD_MAX_SUGGESTIONS", "10"))
+# Minimum prefix length before suggestions are served. The HLD course suggests
+# 3 to cut load; default 1 keeps the demo responsive. Below this -> no suggestions.
+MIN_PREFIX_CHARS = int(os.environ.get("TYPEAHEAD_MIN_PREFIX_CHARS", "1"))
 # Longest prefix we build/cache/invalidate suggestion keys for.
 MAX_PREFIX_LEN = int(os.environ.get("TYPEAHEAD_MAX_PREFIX_LEN", "20"))
 # Per-prefix candidate pool size (top-by-count) that the ranker re-scores.

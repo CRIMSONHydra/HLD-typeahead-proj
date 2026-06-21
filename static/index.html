@@ -7,14 +7,21 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
+
   <main class="app">
     <header class="hero">
+      <div class="logo" aria-hidden="true">⌕</div>
       <h1>Search Typeahead</h1>
-      <p class="subtitle">Type to see live suggestions ranked by popularity.</p>
+      <p class="subtitle">
+        Live suggestions ranked by popularity, served from a consistent-hashed cache.
+      </p>
+      <p class="stat" id="index-stat"></p>
     </header>
 
     <section class="searchbar" role="search">
       <div class="input-wrap">
+        <span class="search-icon" aria-hidden="true">⌕</span>
         <input
           id="search-input"
           type="text"
@@ -26,11 +33,14 @@
           aria-controls="suggestions"
           aria-expanded="false"
         />
+        <span id="source-chip" class="chip hidden" title="Where this result came from"></span>
+        <button id="clear-btn" class="icon-btn hidden" type="button" aria-label="Clear">✕</button>
         <span id="spinner" class="spinner hidden" aria-hidden="true"></span>
         <button id="search-btn" type="button">Search</button>
       </div>
 
       <ul id="suggestions" class="suggestions hidden" role="listbox"></ul>
+      <div id="hint" class="hint"></div>
       <div id="error" class="error hidden" role="alert"></div>
     </section>
 
@@ -38,7 +48,7 @@
 
     <section class="trending">
       <div class="trending-head">
-        <h2>Trending</h2>
+        <h2><span class="fire" aria-hidden="true">🔥</span> Trending</h2>
         <div class="modes" role="tablist" aria-label="Trending ranking mode">
           <button class="mode-btn active" data-mode="count" role="tab">Popular</button>
           <button class="mode-btn" data-mode="recent" role="tab">Recency-aware</button>
@@ -46,6 +56,15 @@
       </div>
       <ol id="trending-list" class="trending-list"></ol>
     </section>
+
+    <footer class="foot">
+      <div class="keys">
+        <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+        <span><kbd>Enter</kbd> search</span>
+        <span><kbd>Esc</kbd> close</span>
+      </div>
+      <a href="/docs" target="_blank" rel="noopener">API docs ↗</a>
+    </footer>
   </main>
 
   <script src="/static/app.js"></script>

@@ -53,6 +53,16 @@ def health() -> dict:
     return {"status": "ok", "indexed_queries": service.trie.size, "loaded": service.loaded}
 
 
+@app.get("/config")
+def client_config() -> dict:
+    """Client-facing config so the frontend uses the same source of truth."""
+    return {
+        "min_prefix_chars": config.MIN_PREFIX_CHARS,
+        "max_suggestions": config.MAX_SUGGESTIONS,
+        "indexed_queries": service.trie.size,
+    }
+
+
 @app.get("/suggest", response_model=SuggestResponse)
 def suggest(
     q: str = Query("", description="prefix to autocomplete"),

@@ -108,8 +108,8 @@ class TypeaheadService:
         is namespaced by mode so the two rankings don't collide.
         """
         prefix = normalize(prefix)
-        if not prefix:
-            return [], "trie"
+        if len(prefix) < config.MIN_PREFIX_CHARS:
+            return [], "trie"  # too short — no suggestions (load reduction)
         if mode not in ranking.MODES:
             mode = "count"
         key = f"{mode}:{prefix}"
